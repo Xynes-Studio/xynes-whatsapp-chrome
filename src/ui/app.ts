@@ -49,8 +49,17 @@ function displayError(error: unknown, fallback: string) {
 function setControls() {
   const unavailable = running || loading || tabId === undefined || Boolean(importError);
   preview.disabled = start.disabled = unavailable;
+  form.setAttribute("aria-busy", String(running || loading));
+  start.textContent = loading ? "Reading sheet…" : running ? "Queue running…" : "Start sending";
   sheet.disabled = clearSheet.disabled = phones.disabled = message.disabled = consent.disabled = running;
   manual.hidden = Boolean(sheet.files?.length);
+  if (!running) {
+    if (importError) status.textContent = importError;
+    else if (loading) status.textContent = "Wait for the contact sheet preview to appear.";
+    else if (tabId === undefined) {
+      status.textContent = "Open WhatsApp Web, then click XYNES WhatsApp in Chrome’s toolbar from that tab.";
+    }
+  }
 }
 
 function rowsForRun(): CampaignRow[] {
@@ -80,6 +89,7 @@ sheet.addEventListener("change", () => {
   const file = sheet.files?.[0];
   sheetRows = undefined;
   importError = "";
+  status.textContent = "";
   importPreview.replaceChildren();
   loading = Boolean(file);
   importSummary.textContent = file ? "Reading contact sheet…" : "";
@@ -93,10 +103,11 @@ sheet.addEventListener("change", () => {
   }).catch(error => {
     if (version !== importVersion) return;
     importError = displayError(error, "Could not read the contact sheet.");
-    importSummary.textContent = importError;
+    importSummary.textContent = "Sheet import failed.";
   }).finally(() => {
     if (version !== importVersion) return;
     loading = false;
+    status.textContent = "";
     setControls();
   });
 });
@@ -278,9 +289,6 @@ form.addEventListener("submit", event => {
 });
 
 setControls();
-if (tabId === undefined) {
-  status.textContent = "Open WhatsApp Web, then click XYNES WhatsApp in Chrome’s toolbar from that tab.";
-}
 void chrome.storage.local.get(reportKey).then(stored => {
   if (!running && !report.length && Array.isArray(stored[reportKey])) showReport(stored[reportKey] as ReportRow[]);
 }).catch(() => {

@@ -81,7 +81,8 @@ button {
 }
 
 button:hover { background: #073f31; }
-button:disabled { opacity: .65; cursor: wait; }
+button:disabled { opacity: .65; cursor: not-allowed; }
+form[aria-busy="true"] button[type="submit"]:disabled { cursor: progress; }
 :focus-visible { outline: 3px solid #147f62; outline-offset: 3px; }
 
 .status { margin: .85rem 0 0; }

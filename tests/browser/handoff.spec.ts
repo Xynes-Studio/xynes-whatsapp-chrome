@@ -76,6 +76,14 @@ test("downloads an Excel template, automates uploaded rows, continues after erro
   test.setTimeout(70_000);
   const { context, chat, page } = await openFixture(testInfo);
   try {
+    await page.getByLabel("Contact sheet").setInputFiles({
+      name: "unreadable.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      buffer: Buffer.from("not a workbook"),
+    });
+    await expect(page.locator("#status")).toContainText("This Excel workbook could not be read.");
+    await expect(page.getByRole("button", { name: "Start sending" })).toBeDisabled();
+    await expect(page.locator("#draft")).toHaveAttribute("aria-busy", "false");
+
     const templateReady = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download Excel template" }).click();
     const template = await templateReady;
@@ -97,6 +105,7 @@ test("downloads an Excel template, automates uploaded rows, continues after erro
     await page.getByLabel("Default message", { exact: true }).fill("Hi ${first_name}, join us at ${event_name} 👋.");
     await page.getByLabel("Contact sheet").setInputFiles(filename);
     await expect(page.locator("#import-summary")).toContainText("5 ready · 1 excluded");
+    await expect(page.getByRole("button", { name: "Start sending" })).toBeEnabled();
     await expect(page.locator("#import-preview")).toContainText("Hi Asha, join us at June Meetup 👋.");
     await expect(page.getByLabel("Recipient phone numbers")).toBeHidden();
 

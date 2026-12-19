@@ -30,7 +30,11 @@ export async function readContactSheet(file: File): Promise<string[][]> {
   if (!file.name.toLowerCase().endsWith(".xlsx")) throw new Error("Upload an Excel (.xlsx) or CSV file.");
 
   const workbook = new ExcelJS.Workbook();
-  await workbook.xlsx.load(await file.arrayBuffer());
+  try {
+    await workbook.xlsx.load(await file.arrayBuffer());
+  } catch {
+    throw new Error("This Excel workbook could not be read. Use the downloaded template or save the file as a new .xlsx in Excel.");
+  }
   const sheet = workbook.getWorksheet("Contacts") ?? workbook.worksheets[0];
   if (!sheet) throw new Error("The workbook contains no worksheets.");
   if (sheet.rowCount > maxRows || sheet.columnCount > maxColumns) {
