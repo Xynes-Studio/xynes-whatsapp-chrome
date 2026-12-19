@@ -36,7 +36,7 @@ async function openFixture(testInfo: TestInfo) {
   return { context, chat, page };
 }
 
-test("preview and sending verify the phone even when chat and search labels differ", async ({ browserName }, testInfo) => {
+test("preview and sending verify phone numbers after labels differ and a chat switch is delayed", async ({ browserName }, testInfo) => {
   test.skip(browserName !== "chromium", "Extensions require Chromium.");
   test.setTimeout(60_000);
   const { context, chat, page } = await openFixture(testInfo);

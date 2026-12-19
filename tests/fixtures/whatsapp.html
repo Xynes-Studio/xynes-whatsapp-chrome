@@ -43,16 +43,20 @@ input.oninput = () => {
   }
   results.innerHTML = '<div role="listitem"><div role="button"><span data-testid="cell-frame-title">Test contact</span></div></div>';
   results.firstElementChild.firstElementChild.onclick = () => {
-    current = searched;
-    drawer.hidden = true;
-    main.hidden = false;
-    main.querySelector('[data-testid="conversation-info-header-chat-title-name"]').textContent =
-      searched === '+12025550101' ? 'Test contact (You)' : 'Test contact';
+    const openChat = () => {
+      current = searched;
+      drawer.hidden = true;
+      main.hidden = false;
+      main.querySelector('[data-testid="conversation-info-header-chat-title-name"]').textContent =
+        searched === '+12025550101' ? 'Test contact (You)' : 'Test contact';
+    };
+    if (searched === '+12025550102') setTimeout(openChat, 1600);
+    else openChat();
   };
 };
 header.onclick = () => {
   info.hidden = false;
-  number.textContent = current === '+12025550103' ? '+12025550104' : current;
+  number.textContent = drawer.hidden ? (current === '+12025550103' ? '+12025550104' : current) : '';
 };
 info.querySelector('button').onclick = () => { info.hidden = true; };
 main.querySelector('button[aria-label="Send"]').onclick = () => {

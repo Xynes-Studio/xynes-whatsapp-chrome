@@ -26,6 +26,8 @@ Keep positive and negative fixture expectations in the repository. The 100-row v
 
 Record the story, commit, operating system, Chrome version, fixture ID, automated results, and manual pass or fail. For the pilot, record imported, rejected, queued, confirmed, skipped, and unresolved counts. Counts must reconcile. Keep screenshots and reports free of real contact data.
 
+See the [observed WhatsApp Web contact flow](WHATSAPP-WEB-VERIFICATION.md) for the exact clicks and verification checkpoints.
+
 EXT-01 evidence on macOS arm64. A clean frozen install, lint, type checking, five unit tests, the build, and the isolated Chromium scenario passed. Chrome Stable 159 loaded the unpacked extension and showed the live recipient fields. The first direct draft check exposed a chat-header selector mismatch. The updated selector passes the browser fixture. A repeat draft check in the live signed-in profile remains open. Test sends ran only against the fixture.
 
 EXT-02 evidence on macOS arm64. The automated checks imported 100 contacts in each format. The Chromium fixture downloaded a blank workbook, filled and uploaded it, and processed personalized drafts through mixed outcomes. The downloaded report matched all six source rows. All submissions in that check went to the local fixture.

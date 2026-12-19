@@ -31,12 +31,14 @@ function only(root: ParentNode, selector: string) {
 }
 
 async function waitFor<T>(read: () => T | undefined, failure: string): Promise<T> {
-  for (let i = 0; i < 48; i++) {
+  const deadline = performance.now() + 12_000;
+  while (true) {
     const value = read();
     if (value !== undefined) return value;
-    await new Promise(resolve => setTimeout(resolve, 250));
+    const remaining = deadline - performance.now();
+    if (remaining <= 0) throw new Error(failure);
+    await new Promise(resolve => setTimeout(resolve, Math.min(250, remaining)));
   }
-  throw new Error(failure);
 }
 
 function press(element: HTMLElement | undefined, failure: string) {
@@ -73,15 +75,16 @@ async function openRecipient(phone: string) {
     "Phone search did not produce one visible match.",
   ).catch((error: Error) => { throw new ContactNotFound(error.message); });
 
-  const priorHeader = only(document, ui.header);
   press(result, "WhatsApp did not open the search result.");
-  const selectionAt = performance.now();
+  // The previous chat header can remain visible while WhatsApp opens the result.
+  await waitFor(
+    () => visible(document, ui.drawer).length === 0 ? true : undefined,
+    "WhatsApp kept the New chat drawer open after the search result was selected.",
+  );
   return waitFor(() => {
-    const candidate = only(document, ui.header);
-    // WhatsApp can reuse the header when opening a chat, including the current chat.
-    // Give a reused header time to settle. Contact info verifies the identity.
-    return candidate !== priorHeader || performance.now() - selectionAt >= 750 ? candidate : undefined;
-  }, "WhatsApp did not display the selected chat.");
+    const main = document.querySelector("#main");
+    return main && only(main, ui.composer) ? only(main, ui.header) : undefined;
+  }, "WhatsApp did not display a chat header and composer for the selected result.");
 }
 
 function phoneFromContactInfo(field: HTMLElement) {
