@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Message queue · XYNES WhatsApp</title>
+    <link rel="stylesheet" href="styles.css">
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <p class="wordmark">XYNES WhatsApp</p>
+        <h1>Message queue</h1>
+        <p>Verify a draft in WhatsApp Web, or send to the list with a 15-second gap.</p>
+      </header>
+
+      <form id="draft">
+        <div class="field">
+          <label for="phones">Recipient phone numbers</label>
+          <textarea id="phones" name="phones" rows="3" required
+                    placeholder="+1 202 555 0101" aria-describedby="phone-hint"></textarea>
+          <small id="phone-hint">One number per line, including the country code.</small>
+        </div>
+
+        <div class="field">
+          <label for="message">Message</label>
+          <textarea id="message" name="message" rows="5" required
+                    placeholder="Write your invitation…"></textarea>
+        </div>
+
+        <label class="consent"><input id="consent" type="checkbox"> Everyone on this list opted in to these messages.</label>
+        <div class="actions">
+          <button id="preview" type="submit">Check first draft</button>
+          <button id="start" type="submit">Start sending</button>
+          <button id="stop" type="button" disabled>Stop queue</button>
+        </div>
+        <p id="status" class="status" role="status"></p>
+      </form>
+    </main>
+  </body>
+</html>

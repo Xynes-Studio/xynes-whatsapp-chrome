@@ -1,0 +1,14 @@
+{
+  "manifest_version": 3,
+  "name": "XYNES WhatsApp",
+  "version": "0.1.0",
+  "description": "Check drafts and run a local queue in the WhatsApp Web tab you select.",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "action": {
+    "default_title": "Open XYNES WhatsApp"
+  },
+  "background": {
+    "service_worker": "worker.js",
+    "type": "module"
+  }
+}

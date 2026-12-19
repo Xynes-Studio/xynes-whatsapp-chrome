@@ -2,10 +2,10 @@
 
 ## Build and ownership
 
-- Use Manifest V3, TypeScript, and pnpm. Choose and pin the Node and pnpm versions in EXT-01, commit the lockfile, and use frozen installs in CI. Produce an unpacked extension in `dist/`. Embed runtime assets in the build. [Chrome Manifest V3](https://developer.chrome.com/docs/extensions/develop/migrate/what-is-mv3)
+- Use Manifest V3, TypeScript, Node 22.23.1, and pnpm 10.33.0. Use frozen installs and commit changes to the lockfile. The build bundles runtime assets into an unpacked extension in `dist/`. [Chrome Manifest V3](https://developer.chrome.com/docs/extensions/develop/migrate/what-is-mv3)
 - Keep spreadsheet parsing, rendering, and queue rules independent of Chrome APIs. Keep browser storage and WhatsApp navigation at the edges so those rules can be tested without a browser. Use established parsers and phone normalization. Verify field and template parity against the existing CLI's documented behavior and synthetic fixtures.
-- Persist only fields needed for queueing and progress. Keep the queue in extension-local storage, provide a clear-data action, and use synthetic contact data in tests, logs, and review artifacts. Launch the official prefilled link for the requested row. Leave sign-in inside WhatsApp and keep the initial manifest limited to permissions the workflow needs. [Chrome extension security guidance](https://developer.chrome.com/docs/extensions/develop/security-privacy/stay-secure)
-- The initial delivery path is the prefilled WhatsApp Web handoff followed by explicit send confirmation. EXT-01 records the decision on unattended submission against WhatsApp's supported surface and account requirements. Keep the queue contract independent of transport for a future Business API adapter. [WhatsApp click to chat](https://faq.whatsapp.com/5913398998672934/) · [WhatsApp Business Messaging Policy](https://whatsappbusiness.com/policy/)
+- The operator opens the extension on a signed-in WhatsApp Web tab. Chrome grants temporary access through `activeTab`. The extension uses `scripting` for that tab and `storage` for the last run's local submission records. Test fixtures and review artifacts use synthetic data. [Chrome activeTab permission](https://developer.chrome.com/docs/extensions/develop/concepts/activeTab)
+- The owner selected browser scripting for the local pilot. Code verifies the international phone in contact info and the exact draft in the composer before using the visible Send button. A cleared composer and a new matching message in the same chat record a submission. A mismatch or uncertain result stops the run. WhatsApp Web scripting is an unofficial integration and Meta may restrict unauthorized messaging at scale. Keep the queue independent of the transport for a future Business API adapter. [WhatsApp Business Messaging Policy](https://whatsappbusiness.com/policy/)
 
 ## Story workflow
 
@@ -14,4 +14,4 @@
 3. Run the checks listed in the [verification runbook](docs/VERIFICATION.md). Record results and any blocked manual check with the commit and tested browser version.
 4. Review the measurable exit criteria before marking the story complete. Complete each checkpoint before starting its dependent story.
 
-EXT-01 introduces the package scripts and CI. Until then, the initial repository can be checked with `git diff --check` and by reviewing the scaffold and document links.
+Run the same checks locally as the [GitHub Actions workflow](.github/workflows/verify.yml). Hosted CI runs when the repository is connected to GitHub.

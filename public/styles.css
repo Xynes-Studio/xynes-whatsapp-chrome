@@ -1,0 +1,94 @@
+:root {
+  color-scheme: light;
+  font: 100%/1.5 "Avenir Next", "Segoe UI", sans-serif;
+  color: #142f29;
+  background: #f4f5ef;
+  --ink: #142f29;
+  --muted: #4d625b;
+  --line: #b9c9bf;
+  --green: #0c5743;
+}
+
+* { box-sizing: border-box; }
+
+body { margin: 0; }
+
+main {
+  width: min(100% - 2rem, 39rem);
+  margin: clamp(2.5rem, 8vh, 6rem) auto;
+}
+
+header { margin-bottom: 1.75rem; }
+
+.wordmark {
+  margin: 0 0 1rem;
+  padding-left: .65rem;
+  border-left: .2rem solid #168565;
+  font-size: .875rem;
+  font-weight: 700;
+}
+
+h1 {
+  margin: 0 0 .35rem;
+  font: 400 clamp(2.2rem, 8vw, 3.2rem)/1.1 Georgia, serif;
+  letter-spacing: -.035em;
+}
+
+header > p:last-child { margin: 0; color: var(--muted); }
+
+form {
+  background: #fffef9;
+  border: 1px solid var(--line);
+  border-radius: .875rem;
+  padding: clamp(1rem, 5vw, 2rem);
+}
+
+.field {
+  display: grid;
+  gap: .4rem;
+  margin-bottom: 1.4rem;
+}
+
+label { font-weight: 700; }
+small, .status { color: var(--muted); }
+
+input, textarea {
+  width: 100%;
+  border: 1px solid #78948a;
+  border-radius: .45rem;
+  padding: .65rem .8rem;
+  color: var(--ink);
+  background: #fff;
+  font: inherit;
+}
+
+::placeholder { color: #596c65; opacity: 1; }
+textarea { resize: vertical; min-height: 6.5rem; }
+[aria-invalid="true"] { border-color: #a73429; }
+
+button {
+  display: inline-flex;
+  gap: .65rem;
+  align-items: center;
+  border: 0;
+  border-radius: .45rem;
+  padding: .7rem .95rem;
+  background: var(--green);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button:hover { background: #073f31; }
+button:disabled { opacity: .65; cursor: wait; }
+:focus-visible { outline: 3px solid #147f62; outline-offset: 3px; }
+
+.status { margin: .85rem 0 0; }
+.status:empty { margin: 0; }
+
+.consent { display: flex; gap: .5rem; align-items: baseline; margin-bottom: 1rem; }
+.consent input { width: auto; }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+#preview, #stop { background: transparent; color: var(--green); box-shadow: inset 0 0 0 1px var(--line); }
+#preview:hover, #stop:hover { background: #e9f1eb; }

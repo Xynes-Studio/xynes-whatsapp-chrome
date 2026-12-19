@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>WhatsApp fixture</title></head>
+<body>
+  <button aria-label="New chat">New chat</button>
+  <section data-testid="new-chat-drawer" hidden>
+    <div data-testid="chat-list-search-container"><input aria-label="Phone search"></div>
+    <div id="results"></div>
+  </section>
+  <main id="main" hidden>
+    <div data-testid="conversation-info-header">
+      <button data-testid="conversation-info-header-button" aria-label="Contact info"></button>
+      <span data-testid="conversation-info-header-chat-title-name"></span>
+    </div>
+    <div id="messages"></div>
+    <div data-testid="conversation-compose-box-input" role="textbox" aria-label="Composer" contenteditable="true"></div>
+    <button aria-label="Send">Send</button>
+  </main>
+  <section data-testid="chat-info-drawer" hidden>
+    <button aria-label="Close">Close</button>
+    <div data-testid="contact-info-secondary-title"></div>
+  </section>
+  <output id="actions" hidden></output>
+<script>
+const newChat = document.querySelector('button[aria-label="New chat"]');
+const drawer = document.querySelector('[data-testid="new-chat-drawer"]');
+const input = drawer.querySelector('input');
+const results = document.querySelector('#results');
+const main = document.querySelector('#main');
+const header = document.querySelector('[data-testid="conversation-info-header-button"]');
+const info = document.querySelector('[data-testid="chat-info-drawer"]');
+const number = document.querySelector('[data-testid="contact-info-secondary-title"]');
+const composer = document.querySelector('[contenteditable]');
+const actions = [];
+let current = '';
+let messages = 0;
+newChat.onclick = () => { drawer.hidden = false; };
+input.oninput = () => {
+  const searched = input.value;
+  results.innerHTML = '<div role="listitem"><div role="button"><span data-testid="cell-frame-title">Test contact</span></div></div>';
+  results.firstElementChild.firstElementChild.onclick = () => {
+    current = searched;
+    drawer.hidden = true;
+    main.hidden = false;
+    main.querySelector('[data-testid="conversation-info-header-chat-title-name"]').textContent = 'Test contact';
+  };
+};
+header.onclick = () => {
+  info.hidden = false;
+  number.textContent = current === '+12025550103' ? '+12025550104' : current;
+};
+info.querySelector('button').onclick = () => { info.hidden = true; };
+main.querySelector('button[aria-label="Send"]').onclick = () => {
+  const text = composer.innerText;
+  actions.push({ phone: current, text, at: Date.now() });
+  document.querySelector('#actions').textContent = JSON.stringify(actions);
+  composer.textContent = '';
+  const bubble = document.createElement('div');
+  bubble.dataset.testid = `conv-msg-${++messages}`;
+  const body = document.createElement('span');
+  body.dataset.testid = 'selectable-text';
+  body.textContent = text;
+  body.style.whiteSpace = 'pre-wrap';
+  bubble.append(body);
+  document.querySelector('#messages').append(bubble);
+};
+</script>
+</body>
+</html>
