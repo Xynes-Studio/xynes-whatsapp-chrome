@@ -12,21 +12,32 @@
       <header>
         <p class="wordmark">XYNES WhatsApp</p>
         <h1>Message queue</h1>
-        <p>Verify a draft in WhatsApp Web, or send to the list with a 15-second gap.</p>
+        <p>Upload your contacts, preview their drafts, and run the queue with a 15-second gap.</p>
       </header>
 
       <form id="draft">
         <div class="field">
+          <label for="sheet">Contact sheet</label>
+          <input id="sheet" type="file" accept=".xlsx,.csv">
+          <div class="actions sheet-actions">
+            <button id="download-template" type="button">Download Excel template</button>
+            <button id="clear-sheet" type="button">Use pasted numbers</button>
+          </div>
+          <p id="import-summary" class="status" role="status"></p>
+          <ul id="import-preview"></ul>
+        </div>
+        <div id="manual-recipients" class="field">
           <label for="phones">Recipient phone numbers</label>
-          <textarea id="phones" name="phones" rows="3" required
+          <textarea id="phones" name="phones" rows="3"
                     placeholder="+1 202 555 0101" aria-describedby="phone-hint"></textarea>
           <small id="phone-hint">One number per line, including the country code.</small>
         </div>
 
         <div class="field">
-          <label for="message">Message</label>
-          <textarea id="message" name="message" rows="5" required
-                    placeholder="Write your invitation…"></textarea>
+          <label for="message">Default message</label>
+          <textarea id="message" name="message" rows="5" aria-describedby="message-hint"
+                    placeholder="Hi ${first_name}, you’re invited to ${event_name}."></textarea>
+          <small id="message-hint">A sheet’s message column overrides this draft. Use variables such as ${first_name} and ${event_name} with a sheet.</small>
         </div>
 
         <label class="consent"><input id="consent" type="checkbox"> Everyone on this list opted in to these messages.</label>
@@ -37,6 +48,20 @@
         </div>
         <p id="status" class="status" role="status"></p>
       </form>
+
+      <section id="results" class="results" hidden aria-labelledby="results-title">
+        <div class="results-heading">
+          <h2 id="results-title">Queue report</h2>
+          <button id="download-report" type="button">Download report</button>
+        </div>
+        <p id="results-summary" class="status" aria-live="polite"></p>
+        <div class="table-scroll">
+          <table aria-label="Results by source row">
+            <thead><tr><th scope="col">Row</th><th scope="col">Phone</th><th scope="col">Outcome</th><th scope="col">Detail</th></tr></thead>
+            <tbody id="results-body"></tbody>
+          </table>
+        </div>
+      </section>
     </main>
   </body>
 </html>

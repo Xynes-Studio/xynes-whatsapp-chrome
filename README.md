@@ -11,10 +11,18 @@ pnpm build
 
 1. In Chrome, open `chrome://extensions`, enable Developer mode, and load the repository's `dist/` folder using **Load unpacked**.
 2. Sign in to WhatsApp Web. From that tab, open **XYNES WhatsApp** using Chrome's extension toolbar.
-3. Enter one international number per line and a shared draft. Use **Check first draft** to open the first chat and verify the draft without sending.
-4. Review the list and confirm that recipients opted in before choosing **Start sending**. Keep both tabs open. The extension checks the displayed phone number and draft, clicks Send, and waits at least 15 seconds after a confirmed submission before processing the next recipient. **Stop queue** stops before the next recipient.
+3. Choose **Download Excel template**, fill the `Contacts` worksheet, then upload it as `.xlsx` or `.csv`. Use **Check first draft** to open the first eligible chat and verify the draft without sending. You can also paste numbers manually and use one shared draft.
+4. Review the list and confirm that recipients opted in before choosing **Start sending**. Keep both tabs open. The extension checks the displayed phone number and draft before each Send attempt. It records individual results and waits 15 seconds before moving to the next recipient, even after a failed attempt. **Stop queue** stops before the next recipient.
+5. Read the **Queue report** or choose **Download report** for the Excel results. The report includes source row, phone, outcome, and detail. Submitted means a matching message appeared in WhatsApp. An uncertain attempt stays in the report for review and is skipped on an exact rerun.
 
-This foundation accepts pasted numbers and a shared message. [M2](docs/MVP.md) adds spreadsheet import and personalization. The Chrome tool uses WhatsApp Web's current interface, which can change independently of this build.
+## Sheet fields
+
+- Include `phone` as text in international format, `whatsapp_opt_in` as `yes`, and `consent_source` as a reference to the opt-in. The importer excludes invalid numbers, duplicates, and rows with missing consent. Conflicting consent excludes that number throughout the sheet.
+- Use `full_name` or supply `first_name` and `last_name` explicitly. An explicit name wins over the whitespace-based fallback.
+- Write a default draft in Chrome, such as `Hi ${first_name}, you're invited to ${event_name}.` A row's optional `message` field overrides that default. Add custom columns to provide other variable values. Header spaces and hyphens become underscores.
+- The Excel template includes a **Fields** worksheet with column guidance. Upload up to 10,000 contact rows and 100 columns in a file up to 10 MiB. The extension reads the `Contacts` worksheet if present, or the first worksheet otherwise.
+
+The Chrome tool uses WhatsApp Web's current interface, which can change independently of this build. Excel reports include contact numbers. Keep them with your private campaign files.
 
 ## Project documents
 

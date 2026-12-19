@@ -37,6 +37,10 @@ let messages = 0;
 newChat.onclick = () => { drawer.hidden = false; };
 input.oninput = () => {
   const searched = input.value;
+  if (searched === '+12025550104') {
+    results.innerHTML = '<div data-testid="no-results">No results</div>';
+    return;
+  }
   results.innerHTML = '<div role="listitem"><div role="button"><span data-testid="cell-frame-title">Test contact</span></div></div>';
   results.firstElementChild.firstElementChild.onclick = () => {
     current = searched;
@@ -55,6 +59,7 @@ main.querySelector('button[aria-label="Send"]').onclick = () => {
   actions.push({ phone: current, text, at: Date.now() });
   document.querySelector('#actions').textContent = JSON.stringify(actions);
   composer.textContent = '';
+  if (current === '+12025550105') return;
   const bubble = document.createElement('div');
   bubble.dataset.testid = `conv-msg-${++messages}`;
   const body = document.createElement('span');

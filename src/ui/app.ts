@@ -1,31 +1,164 @@
+import { createReport, createTemplate, prepareSheet, readContactSheet, type CampaignRow, type ReportRow } from "../campaign/sheet.ts";
+import { receiptKey, resultFromReply, type Receipt, type Reply } from "../queue/results.ts";
 import { parseDrafts, type Draft } from "../whatsapp/handoff.ts";
 import { runSequence } from "../whatsapp/sequence.ts";
 
-const form = document.querySelector<HTMLFormElement>("#draft");
-const phones = document.querySelector<HTMLTextAreaElement>("#phones");
-const message = document.querySelector<HTMLTextAreaElement>("#message");
-const preview = document.querySelector<HTMLButtonElement>("#preview");
-const start = document.querySelector<HTMLButtonElement>("#start");
-const stop = document.querySelector<HTMLButtonElement>("#stop");
-const consent = document.querySelector<HTMLInputElement>("#consent");
-const status = document.querySelector<HTMLElement>("#status");
-
-if (!form || !phones || !message || !preview || !start || !stop || !consent || !status) {
-  throw new Error("Missing WhatsApp queue controls.");
+function control<T extends HTMLElement>(selector: string) {
+  const element = document.querySelector<T>(selector);
+  if (!element) throw new Error(`Missing queue control ${selector}.`);
+  return element;
 }
+
+const form = control<HTMLFormElement>("#draft");
+const sheet = control<HTMLInputElement>("#sheet");
+const template = control<HTMLButtonElement>("#download-template");
+const clearSheet = control<HTMLButtonElement>("#clear-sheet");
+const downloadReport = control<HTMLButtonElement>("#download-report");
+const manual = control<HTMLElement>("#manual-recipients");
+const importSummary = control<HTMLElement>("#import-summary");
+const importPreview = control<HTMLElement>("#import-preview");
+const phones = control<HTMLTextAreaElement>("#phones");
+const message = control<HTMLTextAreaElement>("#message");
+const preview = control<HTMLButtonElement>("#preview");
+const start = control<HTMLButtonElement>("#start");
+const stop = control<HTMLButtonElement>("#stop");
+const consent = control<HTMLInputElement>("#consent");
+const status = control<HTMLElement>("#status");
+const results = control<HTMLElement>("#results");
+const summary = control<HTMLElement>("#results-summary");
+const table = control<HTMLTableSectionElement>("#results-body");
 
 const tabArgument = new URL(location.href).searchParams.get("tab");
 const tabId = tabArgument && /^\d+$/.test(tabArgument) ? Number(tabArgument) : undefined;
 const queueKey = "lastRun";
-type Receipt = { phone: string; message: string; state: "started" | "submitted" };
+const reportKey = "lastReport";
+let sheetRows: string[][] | undefined;
+let importError = "";
+let loading = false;
+let running = false;
 let stopped = false;
+let importVersion = 0;
+let report: ReportRow[] = [];
 let waitTimer: ReturnType<typeof setTimeout> | undefined;
 let wake: (() => void) | undefined;
 
-async function runInWhatsApp(tab: number, draft: Draft, send: boolean) {
-  const reply: { ok: true } | { ok: false; error: string; uncertain: boolean } =
-    await chrome.tabs.sendMessage(tab, { type: "xynes-draft", draft, send });
-  if (!reply.ok) throw new Error(reply.error);
+function displayError(error: unknown, fallback: string) {
+  return error instanceof Error ? error.message : fallback;
+}
+
+function setControls() {
+  const unavailable = running || loading || tabId === undefined || Boolean(importError);
+  preview.disabled = start.disabled = unavailable;
+  sheet.disabled = clearSheet.disabled = phones.disabled = message.disabled = consent.disabled = running;
+  manual.hidden = Boolean(sheet.files?.length);
+}
+
+function rowsForRun(): CampaignRow[] {
+  if (sheetRows) return prepareSheet(sheetRows, message.value);
+  return parseDrafts(phones.value, message.value).map((draft, index) => ({ ...draft, row: index + 1 }));
+}
+
+function updateImportPreview() {
+  importPreview.replaceChildren();
+  if (!sheetRows) return;
+  try {
+    const rows = prepareSheet(sheetRows, message.value);
+    const eligible = rows.filter(row => !row.exclusion);
+    importSummary.textContent = `${sheet.files?.[0]?.name ?? "Contact sheet"} · ${eligible.length} ready · ${rows.length - eligible.length} excluded`;
+    for (const row of eligible.slice(0, 3)) {
+      const item = document.createElement("li");
+      item.textContent = `Row ${row.row} · …${row.phone.slice(-4)} · ${row.message}`;
+      importPreview.append(item);
+    }
+  } catch (error) {
+    importSummary.textContent = displayError(error, "Review the uploaded columns.");
+  }
+}
+
+sheet.addEventListener("change", () => {
+  const version = ++importVersion;
+  const file = sheet.files?.[0];
+  sheetRows = undefined;
+  importError = "";
+  importPreview.replaceChildren();
+  loading = Boolean(file);
+  importSummary.textContent = file ? "Reading contact sheet…" : "";
+  setControls();
+  if (!file) return;
+  void readContactSheet(file).then(rows => {
+    if (version !== importVersion) return;
+    prepareSheet(rows, message.value);
+    sheetRows = rows;
+    updateImportPreview();
+  }).catch(error => {
+    if (version !== importVersion) return;
+    importError = displayError(error, "Could not read the contact sheet.");
+    importSummary.textContent = importError;
+  }).finally(() => {
+    if (version !== importVersion) return;
+    loading = false;
+    setControls();
+  });
+});
+
+clearSheet.addEventListener("click", () => {
+  sheet.value = "";
+  sheet.dispatchEvent(new Event("change"));
+});
+message.addEventListener("change", updateImportPreview);
+
+function downloadWorkbook(button: HTMLButtonElement, filename: string, create: () => Promise<ArrayBuffer>) {
+  button.addEventListener("click", () => {
+    button.disabled = true;
+    void create().then(bytes => {
+      const blob = new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }).catch(error => {
+      status.textContent = displayError(error, "Could not create the workbook.");
+    }).finally(() => { button.disabled = false; });
+  });
+}
+downloadWorkbook(template, "xynes-contacts-template.xlsx", createTemplate);
+downloadWorkbook(downloadReport, "xynes-whatsapp-report.xlsx", () => createReport(report));
+
+function showReport(rows: ReportRow[]) {
+  report = rows;
+  if (!rows.length) return;
+  results.hidden = false;
+  const counts = new Map<string, number>();
+  const entries = document.createDocumentFragment();
+  for (const item of rows) {
+    counts.set(item.outcome, (counts.get(item.outcome) ?? 0) + 1);
+    const row = document.createElement("tr");
+    for (const value of [String(item.row), item.phone ? `…${item.phone.slice(-4)}` : "—", item.outcome, item.detail]) {
+      row.insertCell().textContent = value;
+    }
+    entries.append(row);
+  }
+  table.replaceChildren(entries);
+  summary.textContent = [...counts].map(([outcome, count]) => `${count} ${outcome.toLowerCase()}`).join(" · ");
+}
+
+async function attachToWhatsApp(tab: number) {
+  const selected = await chrome.tabs.get(tab);
+  if (!selected.url || new URL(selected.url).origin !== "https://web.whatsapp.com") {
+    throw new Error("Open the extension from an active WhatsApp Web tab.");
+  }
+  await chrome.scripting.executeScript({ target: { tabId: tab }, files: ["controller.js"] });
+}
+
+async function replyFromWhatsApp(tab: number, draft: Draft, send: boolean): Promise<Reply> {
+  // A disconnected response cannot tell us whether a click reached WhatsApp.
+  try {
+    return await chrome.tabs.sendMessage(tab, { type: "xynes-draft", draft, send });
+  } catch {
+    return { ok: false, kind: "uncertain", error: "Lost the WhatsApp response. Check the chat before trying again." };
+  }
 }
 
 const wait = (ms: number) => new Promise<void>(resolve => {
@@ -40,81 +173,116 @@ stop.addEventListener("click", () => {
   status.textContent = "Stopping after the current WhatsApp action.";
 });
 
+async function sendCampaign(tab: number, rows: CampaignRow[]) {
+  const stored = await chrome.storage.local.get(queueKey);
+  const receipts = new Map(((stored[queueKey] ?? []) as Receipt[]).map(item => [receiptKey(item), item]));
+  const results = rows.map<ReportRow>(row => {
+    const prior = receipts.get(receiptKey(row));
+    const base = { row: row.row, phone: row.phone };
+    if (row.exclusion) return { ...base, outcome: "Excluded", detail: row.exclusion };
+    if (prior?.state === "submitted") return { ...base, outcome: "Already submitted", detail: "This exact draft was previously submitted to this phone." };
+    if (prior) return { ...base, outcome: "Uncertain", detail: "A prior attempt was unconfirmed. Review the chat before any resend." };
+    return { ...base, outcome: "Queued", detail: "" };
+  });
+  const byRow = new Map(results.map(item => [item.row, item]));
+  const pending = rows.filter(row => byRow.get(row.row)?.outcome === "Queued");
+
+  const save = async () => {
+    showReport(results);
+    await chrome.storage.local.set({ [reportKey]: results });
+  };
+  await save();
+
+  try {
+    await runSequence(pending, async (row, index) => {
+      const current = byRow.get(row.row)!;
+      status.textContent = `Checking recipient ${index + 1} of ${pending.length}…`;
+      try {
+        // Reattach after a WhatsApp reload without retrying the previous row.
+        await attachToWhatsApp(tab);
+      } catch {
+        Object.assign(current, { outcome: "Failed", detail: "Could not connect to the selected WhatsApp Web tab." });
+        await save();
+        return;
+      }
+      const key = receiptKey(row);
+      const receipt: Receipt = { phone: row.phone, message: row.message, state: "started" };
+      receipts.set(key, receipt);
+      Object.assign(current, { outcome: "Uncertain", detail: "A submission is in progress or was interrupted." });
+      await chrome.storage.local.set({ [queueKey]: [...receipts.values()], [reportKey]: results });
+      const reply = await replyFromWhatsApp(tab, row, true);
+      Object.assign(current, resultFromReply(reply));
+      if (reply.ok) receipt.state = "submitted";
+      else if (reply.kind === "uncertain") receipt.state = "uncertain";
+      else receipts.delete(key);
+      await chrome.storage.local.set({ [queueKey]: [...receipts.values()], [reportKey]: results });
+      showReport(results);
+      status.textContent = `Processed ${index + 1} of ${pending.length} queued recipients.`;
+    }, wait, () => stopped);
+  } finally {
+    for (const item of results) {
+      if (item.outcome === "Queued") {
+        item.outcome = "Not attempted";
+        item.detail = "The queue stopped before reaching this row.";
+      }
+    }
+    await save();
+  }
+  status.textContent = stopped ? "Queue stopped. See the results below." : "Queue complete. See the results below.";
+}
+
 form.addEventListener("submit", event => {
   event.preventDefault();
   if (tabId === undefined || start.disabled) return;
   const send = event.submitter === start;
-
-  let drafts: Draft[];
+  let rows: CampaignRow[];
   try {
-    drafts = parseDrafts(phones.value, message.value);
-    if (send && !consent.checked) throw new Error("Confirm that all recipients opted in.");
+    rows = rowsForRun();
+    if (!rows.length) throw new Error("The contact sheet contains no data rows.");
+    if (send && !consent.checked && rows.some(row => !row.exclusion)) {
+      throw new Error("Confirm that the recipients opted in.");
+    }
   } catch (error) {
-    status.textContent = error instanceof Error ? error.message : "Review the recipients and draft.";
+    status.textContent = displayError(error, "Review the recipients and draft.");
     return;
   }
 
   stopped = false;
-  start.disabled = preview.disabled = phones.disabled = message.disabled = consent.disabled = true;
+  running = true;
+  setControls();
   stop.disabled = !send;
   status.textContent = "Connecting to the selected WhatsApp tab…";
 
   void navigator.locks.request("xynes-whatsapp-send", { ifAvailable: true }, async lock => {
     if (!lock) throw new Error("Another XYNES tab is already working in WhatsApp.");
-    const tab = await chrome.tabs.get(tabId);
-    if (!tab.url || new URL(tab.url).origin !== "https://web.whatsapp.com") {
-      throw new Error("Open the toolbar extension from an active WhatsApp Web tab.");
-    }
-    await chrome.scripting.executeScript({ target: { tabId }, files: ["controller.js"] });
-    if (!send) {
-      await runInWhatsApp(tabId, drafts[0], false);
-      await chrome.tabs.update(tabId, { active: true });
-      status.textContent = "The first recipient and unsent draft were verified in WhatsApp.";
+    if (send) {
+      await sendCampaign(tabId, rows);
       return;
     }
-
-    const stored = await chrome.storage.local.get(queueKey);
-    const previous = (stored[queueKey] ?? []) as Receipt[];
-    const sameMessage = previous[0]?.message === drafts[0].message;
-    const receipts = new Map((sameMessage ? previous : []).map(record => [record.phone, record]));
-    if ([...receipts.values()].some(record => record.state === "started")) {
-      throw new Error("A prior attempt is unresolved. Review the chat before running this draft again.");
-    }
-    const pending = drafts.filter(draft => !receipts.has(draft.phone));
-    let submitted = drafts.length - pending.length;
-    await runSequence(pending, async draft => {
-      status.textContent = `Checking recipient ${submitted + 1} of ${drafts.length}…`;
-      receipts.set(draft.phone, { ...draft, state: "started" });
-      await chrome.storage.local.set({ [queueKey]: [...receipts.values()] });
-      const reply: { ok: true } | { ok: false; error: string; uncertain: boolean } =
-        await chrome.tabs.sendMessage(tabId, { type: "xynes-draft", draft, send: true });
-      if (!reply.ok) {
-        if (!reply.uncertain) {
-          receipts.delete(draft.phone);
-          await chrome.storage.local.set({ [queueKey]: [...receipts.values()] });
-        }
-        throw new Error(reply.error);
-      }
-      receipts.set(draft.phone, { ...draft, state: "submitted" });
-      await chrome.storage.local.set({ [queueKey]: [...receipts.values()] });
-      submitted += 1;
-      status.textContent = `Submitted ${submitted} of ${drafts.length}. Waiting 15 seconds before the next recipient.`;
-    }, wait, () => stopped);
-    status.textContent = stopped
-      ? `Stopped after ${submitted} of ${drafts.length} submissions.`
-      : `Submitted ${submitted} of ${drafts.length} in WhatsApp.`;
+    const first = rows.find(row => !row.exclusion);
+    if (!first) throw new Error("No eligible recipient is available to preview.");
+    await attachToWhatsApp(tabId);
+    const reply = await replyFromWhatsApp(tabId, first, false);
+    if (!reply.ok) throw new Error(reply.error);
+    await chrome.tabs.update(tabId, { active: true });
+    status.textContent = "The first recipient and unsent draft were verified in WhatsApp.";
   }).catch(error => {
-    const detail = error instanceof Error ? error.message : "WhatsApp action failed.";
-    status.textContent = `Stopped. ${detail} Review WhatsApp before retrying.`;
+    status.textContent = `Stopped. ${displayError(error, "The queue encountered an error.")}`;
   }).finally(() => {
     clearTimeout(waitTimer);
     wake = undefined;
-    start.disabled = preview.disabled = phones.disabled = message.disabled = consent.disabled = false;
+    running = false;
     stop.disabled = true;
+    setControls();
   });
 });
 
+setControls();
 if (tabId === undefined) {
-  start.disabled = preview.disabled = true;
   status.textContent = "Open WhatsApp Web, then click XYNES WhatsApp in Chrome’s toolbar from that tab.";
 }
+void chrome.storage.local.get(reportKey).then(stored => {
+  if (!running && !report.length && Array.isArray(stored[reportKey])) showReport(stored[reportKey] as ReportRow[]);
+}).catch(() => {
+  // The current run can still proceed and show a report if old results cannot be read.
+});

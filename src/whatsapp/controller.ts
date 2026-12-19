@@ -1,13 +1,15 @@
 import type { Draft } from "./handoff.ts";
+import type { Reply } from "../queue/results.ts";
 
 type Command = { type: "xynes-draft"; draft: Draft; send: boolean };
-type Reply = { ok: true } | { ok: false; error: string; uncertain: boolean };
+class ContactNotFound extends Error {}
 
 const ui = {
   newChat: 'button[aria-label="New chat"]',
   drawer: '[data-testid="new-chat-drawer"]',
   search: '[data-testid="chat-list-search-container"] input',
   results: '[role="listitem"] [role="button"]',
+  noResults: '[data-testid="no-results"]',
   header: '[data-testid="conversation-info-header-button"]',
   headerContainer: '[data-testid="conversation-info-header"]',
   chatTitle: '[data-testid="conversation-info-header-chat-title-name"]',
@@ -65,9 +67,13 @@ async function openRecipient(phone: string) {
   // Wait for the search results to update. A contact name is never used as identity.
   await new Promise(resolve => setTimeout(resolve, 750));
   const result = await waitFor(
-    () => input.value === phone ? only(drawer, ui.results) : undefined,
+    () => {
+      if (input.value !== phone) return undefined;
+      if (only(drawer, ui.noResults)) throw new ContactNotFound("WhatsApp found no match for this phone number.");
+      return only(drawer, ui.results);
+    },
     "Phone search did not produce one visible match.",
-  );
+  ).catch((error: Error) => { throw new ContactNotFound(error.message); });
   const expectedTitle = result.querySelector('[data-testid="cell-frame-title"]')?.textContent?.trim();
   if (!expectedTitle) throw new Error("WhatsApp's search result had no readable contact name.");
   press(result, "WhatsApp did not open the search result.");
@@ -93,7 +99,7 @@ async function verifyPhone(header: HTMLElement, phone: string) {
       const numbers = new Set(visible(info, ui.number).map(phoneFromContactInfo).filter(Boolean));
       return numbers.size === 1 ? [...numbers][0] : undefined;
     }, "WhatsApp did not display a verifiable phone number.");
-    if (number !== phone.slice(1)) throw new Error("The open chat's phone number does not match. Stopped.");
+    if (number !== phone.slice(1)) throw new Error("The open chat's phone number does not match.");
   } finally {
     press(only(info, ui.close), "Close contact info before continuing.");
   }
@@ -154,7 +160,7 @@ async function runCommand({ draft, send }: Command): Promise<Reply> {
     return {
       ok: false,
       error: error instanceof Error ? error.message : "WhatsApp action failed.",
-      uncertain: clickedSend,
+      kind: clickedSend ? "uncertain" : error instanceof ContactNotFound ? "not-found" : "failed",
     };
   }
 }
@@ -166,7 +172,7 @@ if (!binding.xynesWhatsAppController) {
   chrome.runtime.onMessage.addListener((command: Command, sender, reply: (value: Reply) => void) => {
     if (sender.id !== chrome.runtime.id || command.type !== "xynes-draft") return;
     if (busy) {
-      reply({ ok: false, error: "A WhatsApp action is already in progress.", uncertain: false });
+      reply({ ok: false, error: "A WhatsApp action is already in progress.", kind: "failed" });
       return;
     }
     busy = true;
