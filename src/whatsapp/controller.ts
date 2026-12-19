@@ -11,8 +11,6 @@ const ui = {
   results: '[role="listitem"] [role="button"]',
   noResults: '[data-testid="no-results"]',
   header: '[data-testid="conversation-info-header-button"]',
-  headerContainer: '[data-testid="conversation-info-header"]',
-  chatTitle: '[data-testid="conversation-info-header-chat-title-name"]',
   info: '[data-testid="chat-info-drawer"]',
   number: '[data-testid="contact-info-primary-title"], [data-testid="contact-info-secondary-title"]',
   close: 'button[aria-label="Close"]',
@@ -74,15 +72,16 @@ async function openRecipient(phone: string) {
     },
     "Phone search did not produce one visible match.",
   ).catch((error: Error) => { throw new ContactNotFound(error.message); });
-  const expectedTitle = result.querySelector('[data-testid="cell-frame-title"]')?.textContent?.trim();
-  if (!expectedTitle) throw new Error("WhatsApp's search result had no readable contact name.");
+
+  const priorHeader = only(document, ui.header);
   press(result, "WhatsApp did not open the search result.");
-  const header = await waitFor(() => {
+  const selectionAt = performance.now();
+  return waitFor(() => {
     const candidate = only(document, ui.header);
-    const title = candidate?.closest(ui.headerContainer)?.querySelector(ui.chatTitle);
-    return title?.textContent?.trim() === expectedTitle ? candidate : undefined;
-  }, "The selected chat did not match the search result.");
-  return header;
+    // WhatsApp can reuse the header when opening a chat, including the current chat.
+    // Give a reused header time to settle. Contact info verifies the identity.
+    return candidate !== priorHeader || performance.now() - selectionAt >= 750 ? candidate : undefined;
+  }, "WhatsApp did not display the selected chat.");
 }
 
 function phoneFromContactInfo(field: HTMLElement) {

@@ -36,7 +36,7 @@ async function openFixture(testInfo: TestInfo) {
   return { context, chat, page };
 }
 
-test("preview is unsent and the pasted queue submits at least 15 seconds apart", async ({ browserName }, testInfo) => {
+test("preview and sending verify the phone even when chat and search labels differ", async ({ browserName }, testInfo) => {
   test.skip(browserName !== "chromium", "Extensions require Chromium.");
   test.setTimeout(60_000);
   const { context, chat, page } = await openFixture(testInfo);
@@ -49,6 +49,7 @@ test("preview is unsent and the pasted queue submits at least 15 seconds apart",
     await message.fill(draft);
     await page.getByRole("button", { name: "Check first draft" }).click();
     await expect(status).toContainText("unsent draft were verified");
+    await expect(chat.getByTestId("conversation-info-header-chat-title-name")).toHaveText("Test contact (You)");
     await expect.poll(() => chat.getByRole("textbox", { name: "Composer" }).innerText()).toBe(draft);
     await expect(chat.locator("#actions")).toBeEmpty();
 

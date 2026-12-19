@@ -46,7 +46,8 @@ input.oninput = () => {
     current = searched;
     drawer.hidden = true;
     main.hidden = false;
-    main.querySelector('[data-testid="conversation-info-header-chat-title-name"]').textContent = 'Test contact';
+    main.querySelector('[data-testid="conversation-info-header-chat-title-name"]').textContent =
+      searched === '+12025550101' ? 'Test contact (You)' : 'Test contact';
   };
 };
 header.onclick = () => {
