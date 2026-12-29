@@ -96,6 +96,170 @@ for (const [kind, phone, title] of [
   });
 }
 
+const photoBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==", "base64");
+const campaignPhoto = { name: "event.png", mimeType: "image/png", buffer: photoBytes };
+
+test("stages a photo and exact caption only in the verified chat without sending", async ({ browserName }, testInfo) => {
+  test.skip(browserName !== "chromium", "Extensions require Chromium.");
+  const { context, chat, page } = await openFixture(testInfo);
+  try {
+    const caption = "Event photo\nSee you there!";
+    const photo = page.getByLabel("Campaign photo");
+    const preview = page.getByRole("button", { name: "Check first draft" });
+    const status = page.locator("#status");
+    const editor = chat.getByRole("dialog", { name: "Photo preview" });
+    await expect(photo).toBeVisible();
+    await page.getByLabel("Contact sheet").setInputFiles({
+      name: "invites.csv", mimeType: "text/csv",
+      buffer: Buffer.from("phone,whatsapp_opt_in,consent_source,full_name,message\n" +
+        "+12025550103,yes,Synthetic,Test Contact,\"Event photo\nSee you there!\""),
+    });
+    await photo.setInputFiles(campaignPhoto);
+    await expect(page.getByRole("img", { name: "Selected photo preview" })).toBeVisible();
+    await expect(page.getByText("event.png", { exact: false })).toBeVisible();
+    await preview.click();
+    await expect(status).toContainText("phone number does not match");
+    await expect(editor).toBeHidden();
+
+    await page.getByLabel("Contact sheet").setInputFiles({
+      name: "invites.csv", mimeType: "text/csv",
+      buffer: Buffer.from("phone,whatsapp_opt_in,consent_source,full_name,message\n" +
+        "+12025550107,yes,Synthetic,Test Contact,\"Event photo\nSee you there!\""),
+    });
+    const composer = chat.getByRole("textbox", { name: "Composer" });
+    await composer.fill("Existing text draft");
+    await chat.evaluate(() => {
+      const editor = document.createElement("button");
+      editor.id = "pending-photo";
+      editor.setAttribute("aria-label", "Send 1 selected");
+      editor.textContent = "Send 1 selected";
+      document.body.append(editor);
+    });
+    await preview.click();
+    await expect(status).toContainText("Close the open media preview");
+    await expect(editor).toBeHidden();
+    await chat.locator("#pending-photo").evaluate(editor => editor.remove());
+
+    await preview.click();
+    await expect(status).toContainText("already has a different caption");
+    await expect(composer).toHaveText("Existing text draft");
+    await editor.getByRole("button", { name: "Close photo preview" }).click();
+    await composer.fill("");
+
+    await preview.click();
+    await expect(status).toContainText("photo and caption were verified", { timeout: 15_000 });
+    await expect(editor.getByRole("tab", { name: "Open photo, event.png, item 1 of 1" })).toBeVisible();
+    await expect.poll(() => editor.getByRole("textbox", { name: "Add a caption" }).innerText()).toBe(caption);
+    await expect(chat.getByTestId("conversation-info-header-chat-title-name")).toHaveText("Test business");
+    await expect(composer).toBeEmpty();
+    await expect(chat.locator("#actions")).toBeEmpty();
+    await expect(chat.locator("#photo-actions")).toBeEmpty();
+  } finally {
+    await context.close();
+  }
+});
+
+test("queues photos with exact captions, paces sends and deduplicates by photo content", async ({ browserName }, testInfo) => {
+  test.skip(browserName !== "chromium", "Extensions require Chromium.");
+  test.setTimeout(65_000);
+  const { context, chat, page } = await openFixture(testInfo);
+  try {
+    const start = page.getByRole("button", { name: "Start sending" });
+    const photo = page.getByLabel("Campaign photo");
+    const caption = "Same caption for photo and text";
+    await page.getByLabel("Recipient phone numbers").fill("+12025550102\n+12025550107");
+    await page.getByLabel("Default message", { exact: true }).fill(caption);
+    await page.getByLabel("Everyone on this list opted in to these messages.").check();
+    await photo.setInputFiles(campaignPhoto);
+    await page.getByRole("button", { name: "Check first draft" }).click();
+    await expect(page.locator("#status")).toContainText("photo and caption were verified");
+    await chat.getByRole("button", { name: "Close photo preview" }).click();
+    await start.click();
+    const summary = page.locator("#results-summary");
+    await expect(summary).toHaveText("2 submitted", { timeout: 27_000 });
+    const actions = JSON.parse((await chat.locator("#photo-actions").textContent()) ?? "") as
+      { phone: string; caption: string; bytes: number[]; at: number }[];
+    expect(actions.map(({ phone, caption: text, bytes }) => ({ phone, text, bytes }))).toEqual([
+      { phone: "+12025550102", text: caption, bytes: Array.from(photoBytes) },
+      { phone: "+12025550107", text: caption, bytes: Array.from(photoBytes) },
+    ]);
+    expect(actions[1].at - actions[0].at).toBeGreaterThanOrEqual(15_000);
+    await expect(chat.locator("#actions")).toBeEmpty();
+    await start.click();
+    await expect(summary).toHaveText("2 already submitted");
+
+    await page.getByLabel("Recipient phone numbers").fill("+12025550102");
+    const otherBytes = Buffer.concat([photoBytes, Buffer.from([0])]);
+    await photo.setInputFiles({ ...campaignPhoto, buffer: otherBytes });
+    await start.click();
+    await expect(summary).toHaveText("1 submitted");
+    await expect(chat.locator("#photo-actions")).toContainText(JSON.stringify(Array.from(otherBytes)));
+
+    await page.getByRole("button", { name: "Remove photo" }).click();
+    await start.click();
+    await expect(chat.locator("#actions")).toContainText(caption);
+  } finally {
+    await context.close();
+  }
+});
+
+test("photo queue fails closed on a changed chat and does not retry a send it cannot confirm", async ({ browserName }, testInfo) => {
+  test.skip(browserName !== "chromium", "Extensions require Chromium.");
+  test.setTimeout(40_000);
+  const { context, chat, page } = await openFixture(testInfo);
+  try {
+    const start = page.getByRole("button", { name: "Start sending" });
+    const summary = page.locator("#results-summary");
+    const phones = page.getByLabel("Recipient phone numbers");
+    await phones.fill("+12025550108");
+    await page.getByLabel("Default message", { exact: true }).fill("Test caption");
+    await page.getByLabel("Everyone on this list opted in to these messages.").check();
+    await page.getByLabel("Campaign photo").setInputFiles(campaignPhoto);
+    await start.click();
+    await expect(summary).toHaveText("1 failed");
+    await expect(chat.locator("#photo-actions")).toBeEmpty();
+    await chat.getByRole("button", { name: "Close photo preview" }).click();
+    await phones.fill("+12025550105");
+    await start.click();
+    await expect(summary).toHaveText("1 uncertain", { timeout: 18_000 });
+    await expect(page.locator("#status")).toContainText("Queue complete");
+    const attempt = await chat.locator("#photo-actions").textContent();
+    expect(attempt).toContain("+12025550105");
+    await start.click();
+    await expect(page.getByText("A prior attempt was unconfirmed.", { exact: false })).toBeVisible();
+    await expect(chat.locator("#photo-actions")).toHaveText(attempt ?? "");
+  } finally {
+    await context.close();
+  }
+});
+
+test("blocks both actions for invalid photos until the selection is removed", async ({ browserName }, testInfo) => {
+  test.skip(browserName !== "chromium", "Extensions require Chromium.");
+  const { context, page } = await openFixture(testInfo);
+  try {
+    const photo = page.getByLabel("Campaign photo");
+    const errors = page.getByRole("alert");
+    const preview = page.getByRole("button", { name: "Check first draft" });
+    const start = page.getByRole("button", { name: "Start sending" });
+    await expect(photo).toBeVisible();
+    for (const [buffer, error] of [
+      [Buffer.from("not a real PNG"), "Choose a JPEG or PNG photo."],
+      [Buffer.from("89504e470d0a1a0a", "hex"), "This photo could not be opened."],
+      [Buffer.alloc(5 * 1024 * 1024 + 1), "Choose a photo no larger than 5 MiB."],
+    ] as const) {
+      await photo.setInputFiles({ name: "invalid.png", mimeType: "image/png", buffer });
+      await expect(errors).toHaveText(error);
+      await expect(preview).toBeDisabled();
+      await expect(start).toBeDisabled();
+    }
+    await page.getByRole("button", { name: "Remove photo" }).click();
+    await expect(preview).toBeEnabled();
+    await expect(start).toBeEnabled();
+  } finally {
+    await context.close();
+  }
+});
+
 test("downloads an Excel template, automates uploaded rows, continues after errors and downloads results", async ({ browserName }, testInfo) => {
   test.skip(browserName !== "chromium", "Extensions require Chromium.");
   test.setTimeout(70_000);

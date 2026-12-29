@@ -24,3 +24,11 @@ The saved non-self result also required clicking its nested `cell-frame-containe
 To check the extension after reloading the build, open it from WhatsApp Web, enter one test number in **Recipient phone numbers**, provide a draft, and choose **Check first draft**. Confirm the intended chat and unchanged draft; stop before Send. Repeat for the other contact type. When using a private test workbook with unconfirmed consent, use its numbers for this manual preview rather than marking its rows opted in.
 
 The browser fixture covers the nested self and saved rows, the standalone unsaved business result, delayed chat switches, and zero-send previews. The queue test submits synthetic messages to both contact types and rejects a mismatched business account even when its profile description contains the requested phone.
+
+## Photo preview
+
+In a controlled self-chat, **Attach → Photos & videos** opened a separate editor with **Add a caption**, the selected filename and **item 1 of 1**, the preview, and **Send 1 selected**. The footer's image input opened a different editor without a caption. The extension's isolated-world paste into the verified composer opened the correct editor in Chrome with the synthetic PNG and exact unsent caption.
+
+One separately approved queue send produced the synthetic photo with its exact caption in Chrome's self-chat. The build used for that send reported **Uncertain** because it did not recognize the live outgoing photo markup. It did not retry. The confirmation check now uses the observed outgoing message container, image thumbnail, and dedicated caption. The fixture reproduces that markup; confirm the report on a fresh, separately approved self-chat send before using the queue with other recipients.
+
+The isolated Chromium tests exercise exact caption and file bytes, refusal to overwrite a different draft, wrong or changed recipient, pre-existing editor, 15-second pacing, and deduplication of submitted or uncertain attempts. They reject inbound media as confirmation.

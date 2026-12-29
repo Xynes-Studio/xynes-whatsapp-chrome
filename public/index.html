@@ -40,6 +40,17 @@
           <small id="message-hint">A sheet’s message column overrides this draft. Use variables such as ${first_name} and ${event_name} with a sheet.</small>
         </div>
 
+        <div class="field">
+          <label for="photo">Campaign photo</label>
+          <input id="photo" type="file" accept=".jpg,.jpeg,.png,image/jpeg,image/png"
+                 aria-describedby="photo-hint photo-status photo-error">
+          <small id="photo-hint">Optional JPEG or PNG, up to 5 MiB. The rendered message becomes the photo caption. Close the WhatsApp photo editor after checking a draft and before starting the queue.</small>
+          <p id="photo-status" class="status" role="status"></p>
+          <p id="photo-error" class="status" role="alert" hidden></p>
+          <img id="photo-preview" alt="Selected photo preview" hidden>
+          <div class="actions"><button id="remove-photo" type="button" hidden>Remove photo</button></div>
+        </div>
+
         <label class="consent"><input id="consent" type="checkbox"> Everyone on this list opted in to these messages.</label>
         <div class="actions">
           <button id="preview" type="submit">Check first draft</button>

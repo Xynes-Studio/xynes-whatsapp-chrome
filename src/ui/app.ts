@@ -1,6 +1,6 @@
 import { createReport, createTemplate, prepareSheet, readContactSheet, type CampaignRow, type ReportRow } from "../campaign/sheet.ts";
 import { receiptKey, resultFromReply, type Receipt, type Reply } from "../queue/results.ts";
-import { parseDrafts, type Draft } from "../whatsapp/handoff.ts";
+import { parseDrafts, type Command, type Photo } from "../whatsapp/handoff.ts";
 import { runSequence } from "../whatsapp/sequence.ts";
 
 function control<T extends HTMLElement>(selector: string) {
@@ -19,6 +19,11 @@ const importSummary = control<HTMLElement>("#import-summary");
 const importPreview = control<HTMLElement>("#import-preview");
 const phones = control<HTMLTextAreaElement>("#phones");
 const message = control<HTMLTextAreaElement>("#message");
+const photo = control<HTMLInputElement>("#photo");
+const photoStatus = control<HTMLElement>("#photo-status");
+const photoError = control<HTMLElement>("#photo-error");
+const photoPreview = control<HTMLImageElement>("#photo-preview");
+const removePhoto = control<HTMLButtonElement>("#remove-photo");
 const preview = control<HTMLButtonElement>("#preview");
 const start = control<HTMLButtonElement>("#start");
 const stop = control<HTMLButtonElement>("#stop");
@@ -38,6 +43,9 @@ let loading = false;
 let running = false;
 let stopped = false;
 let importVersion = 0;
+let photoVersion = 0;
+let photoLoading = false;
+let photoUrl: string | undefined;
 let report: ReportRow[] = [];
 let waitTimer: ReturnType<typeof setTimeout> | undefined;
 let wake: (() => void) | undefined;
@@ -48,10 +56,13 @@ function displayError(error: unknown, fallback: string) {
 
 function setControls() {
   const unavailable = running || loading || tabId === undefined || Boolean(importError);
-  preview.disabled = start.disabled = unavailable;
-  form.setAttribute("aria-busy", String(running || loading));
+  const selectedPhoto = photo.files?.[0];
+  preview.disabled = start.disabled = unavailable || Boolean(selectedPhoto && (photoLoading || !photoUrl));
+  form.setAttribute("aria-busy", String(running || loading || photoLoading));
   start.textContent = loading ? "Reading sheet…" : running ? "Queue running…" : "Start sending";
   sheet.disabled = clearSheet.disabled = phones.disabled = message.disabled = consent.disabled = running;
+  photo.disabled = removePhoto.disabled = running;
+  removePhoto.hidden = !selectedPhoto;
   manual.hidden = Boolean(sheet.files?.length);
   if (!running) {
     if (importError) status.textContent = importError;
@@ -118,6 +129,86 @@ clearSheet.addEventListener("click", () => {
 });
 message.addEventListener("change", updateImportPreview);
 
+function clearPhotoPreview() {
+  if (photoUrl) URL.revokeObjectURL(photoUrl);
+  photoUrl = undefined;
+  photoPreview.hidden = true;
+  photoPreview.removeAttribute("src");
+}
+
+async function decodePhoto(file: File) {
+  if (file.size > 5 * 1024 * 1024) throw new Error("Choose a photo no larger than 5 MiB.");
+  const bytes = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+  const png = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+  const jpeg = [0xff, 0xd8, 0xff];
+  const isPng = /\.png$/i.test(file.name) && png.every((byte, index) => bytes[index] === byte);
+  const isJpeg = /\.jpe?g$/i.test(file.name) && jpeg.every((byte, index) => bytes[index] === byte);
+  if (!isPng && !isJpeg) throw new Error("Choose a JPEG or PNG photo.");
+  const url = URL.createObjectURL(file);
+  const image = new Image();
+  image.src = url;
+  try {
+    await image.decode();
+    return url;
+  } catch {
+    URL.revokeObjectURL(url);
+    throw new Error("This photo could not be opened.");
+  }
+}
+
+photo.addEventListener("change", () => {
+  const version = ++photoVersion;
+  const file = photo.files?.[0];
+  clearPhotoPreview();
+  if (!running && !importError && !loading) status.textContent = "";
+  photoError.textContent = "";
+  photoError.hidden = true;
+  photo.removeAttribute("aria-invalid");
+  photoLoading = Boolean(file);
+  photoStatus.textContent = file ? "Checking photo…" : "";
+  setControls();
+  if (!file) return;
+  void decodePhoto(file).then(url => {
+    if (version !== photoVersion) {
+      URL.revokeObjectURL(url);
+      return;
+    }
+    photoUrl = photoPreview.src = url;
+    photoPreview.hidden = false;
+    photoStatus.textContent = `${file.name} · ${Math.ceil(file.size / 1024).toLocaleString()} KiB`;
+  }).catch(error => {
+    if (version !== photoVersion) return;
+    photoStatus.textContent = "";
+    photoError.textContent = displayError(error, "Could not read this photo.");
+    photoError.hidden = false;
+    photo.setAttribute("aria-invalid", "true");
+  }).finally(() => {
+    if (version !== photoVersion) return;
+    photoLoading = false;
+    setControls();
+  });
+});
+
+removePhoto.addEventListener("click", () => {
+  photo.value = "";
+  photo.dispatchEvent(new Event("change"));
+  photo.focus();
+});
+
+async function preparePhoto(file: File) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const digest = await crypto.subtle.digest("SHA-256", bytes);
+  const photoHash = Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("");
+  let binary = "";
+  for (let offset = 0; offset < bytes.length; offset += 16_384) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + 16_384));
+  }
+  const attachment: Photo = {
+    name: file.name, mediaType: /\.png$/i.test(file.name) ? "image/png" : "image/jpeg", base64: btoa(binary),
+  };
+  return { attachment, photoHash };
+}
+
 function downloadWorkbook(button: HTMLButtonElement, filename: string, create: () => Promise<ArrayBuffer>) {
   button.addEventListener("click", () => {
     button.disabled = true;
@@ -163,11 +254,14 @@ async function attachToWhatsApp(tab: number) {
   await chrome.scripting.executeScript({ target: { tabId: tab }, files: ["controller.js"] });
 }
 
-async function replyFromWhatsApp(tab: number, draft: Draft, send: boolean): Promise<Reply> {
+async function replyFromWhatsApp(tab: number, command: Command): Promise<Reply> {
   // A disconnected response cannot tell us whether a click reached WhatsApp.
   try {
-    return await chrome.tabs.sendMessage(tab, { type: "xynes-draft", draft, send });
+    return await chrome.tabs.sendMessage(tab, command);
   } catch {
+    if (!command.send) {
+      return { ok: false, kind: "failed", error: "Could not finish the preview. Check WhatsApp Web, then reopen the extension from that tab." };
+    }
     return { ok: false, kind: "uncertain", error: "Lost the WhatsApp response. Check the chat before trying again." };
   }
 }
@@ -184,11 +278,11 @@ stop.addEventListener("click", () => {
   status.textContent = "Stopping after the current WhatsApp action.";
 });
 
-async function sendCampaign(tab: number, rows: CampaignRow[]) {
+async function sendCampaign(tab: number, rows: CampaignRow[], photo?: Awaited<ReturnType<typeof preparePhoto>>) {
   const stored = await chrome.storage.local.get(queueKey);
   const receipts = new Map(((stored[queueKey] ?? []) as Receipt[]).map(item => [receiptKey(item), item]));
   const results = rows.map<ReportRow>(row => {
-    const prior = receipts.get(receiptKey(row));
+    const prior = receipts.get(receiptKey({ ...row, photoHash: photo?.photoHash }));
     const base = { row: row.row, phone: row.phone };
     if (row.exclusion) return { ...base, outcome: "Excluded", detail: row.exclusion };
     if (prior?.state === "submitted") return { ...base, outcome: "Already submitted", detail: "This exact draft was previously submitted to this phone." };
@@ -216,12 +310,16 @@ async function sendCampaign(tab: number, rows: CampaignRow[]) {
         await save();
         return;
       }
-      const key = receiptKey(row);
-      const receipt: Receipt = { phone: row.phone, message: row.message, state: "started" };
+      const receipt: Receipt = {
+        phone: row.phone, message: row.message, state: "started", ...(photo && { photoHash: photo.photoHash }),
+      };
+      const key = receiptKey(receipt);
       receipts.set(key, receipt);
       Object.assign(current, { outcome: "Uncertain", detail: "A submission is in progress or was interrupted." });
       await chrome.storage.local.set({ [queueKey]: [...receipts.values()], [reportKey]: results });
-      const reply = await replyFromWhatsApp(tab, row, true);
+      const reply = await replyFromWhatsApp(tab, photo
+        ? { type: "xynes-photo", draft: row, photo: photo.attachment, send: true }
+        : { type: "xynes-draft", draft: row, send: true });
       Object.assign(current, resultFromReply(reply));
       if (reply.ok) receipt.state = "submitted";
       else if (reply.kind === "uncertain") receipt.state = "uncertain";
@@ -244,8 +342,9 @@ async function sendCampaign(tab: number, rows: CampaignRow[]) {
 
 form.addEventListener("submit", event => {
   event.preventDefault();
-  if (tabId === undefined || start.disabled) return;
   const send = event.submitter === start;
+  const selectedPhoto = photo.files?.[0];
+  if (tabId === undefined || (send ? start.disabled : preview.disabled)) return;
   let rows: CampaignRow[];
   try {
     rows = rowsForRun();
@@ -266,17 +365,22 @@ form.addEventListener("submit", event => {
 
   void navigator.locks.request("xynes-whatsapp-send", { ifAvailable: true }, async lock => {
     if (!lock) throw new Error("Another XYNES tab is already working in WhatsApp.");
+    const preparedPhoto = selectedPhoto && await preparePhoto(selectedPhoto);
     if (send) {
-      await sendCampaign(tabId, rows);
+      await sendCampaign(tabId, rows, preparedPhoto);
       return;
     }
     const first = rows.find(row => !row.exclusion);
     if (!first) throw new Error("No eligible recipient is available to preview.");
     await attachToWhatsApp(tabId);
-    const reply = await replyFromWhatsApp(tabId, first, false);
+    const reply = await replyFromWhatsApp(tabId, preparedPhoto
+      ? { type: "xynes-photo", draft: first, photo: preparedPhoto.attachment, send: false }
+      : { type: "xynes-draft", draft: first, send: false });
     if (!reply.ok) throw new Error(reply.error);
     await chrome.tabs.update(tabId, { active: true });
-    status.textContent = "The first recipient and unsent draft were verified in WhatsApp.";
+    status.textContent = preparedPhoto
+      ? "The recipient, photo and caption were verified in WhatsApp. Nothing was sent. Close the photo preview before starting the queue."
+      : "The first recipient and unsent draft were verified in WhatsApp.";
   }).catch(error => {
     status.textContent = `Stopped. ${displayError(error, "The queue encountered an error.")}`;
   }).finally(() => {

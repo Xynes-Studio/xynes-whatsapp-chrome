@@ -108,6 +108,8 @@ main { width: min(100% - 2rem, 49rem); }
 }
 #import-preview:empty { display: none; }
 #import-preview li { white-space: pre-wrap; overflow-wrap: anywhere; }
+#photo-preview { width: auto; max-width: 100%; max-height: 10rem; object-fit: contain; justify-self: start; }
+#photo-status { overflow-wrap: anywhere; }
 .results {
   margin-top: 1.5rem;
   padding: clamp(1rem, 5vw, 2rem);

@@ -24,6 +24,12 @@ pnpm build
 
 The Chrome tool uses WhatsApp Web's current interface, which can change independently of this build. Excel reports include contact numbers. Keep them with your private campaign files.
 
+### Photo attachments
+
+Select one optional **Campaign photo** (JPEG or PNG, up to 5 MiB). The rendered message becomes the caption; it is not sent as separate text. **Check first draft** verifies the first eligible recipient and opens an unsent photo preview. Close that preview in WhatsApp before starting the queue. WhatsApp may carry the caption back into the chat draft; the extension will reuse an exact match but will not overwrite a different draft.
+
+Confirm opt-in and choose **Start sending** to queue the photo with each recipient's caption. Keep both tabs open and leave the WhatsApp chat and media editor untouched while the queue is running. If the controller cannot confirm the recipient, photo, or caption before sending, it does not click Send. Review **Uncertain** attempts in WhatsApp; the extension does not retry the same recipient, photo, and caption automatically. Remove the photo to switch back to the text queue.
+
 ## Project documents
 
 - [One-page MVP stories](docs/MVP.md) covers sequence, milestones, and exit metrics.

@@ -1,6 +1,9 @@
 import { parsePhoneNumberFromString } from "libphonenumber-js/max";
 
 export type Draft = { phone: string; message: string };
+export type Photo = { name: string; mediaType: "image/jpeg" | "image/png"; base64: string };
+export type Command = { type: "xynes-draft"; draft: Draft; send: boolean } |
+  { type: "xynes-photo"; draft: Draft; photo: Photo; send: boolean };
 
 export function normalizePhone(value: string) {
   const phoneText = value.trim();
