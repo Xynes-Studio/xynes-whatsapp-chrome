@@ -36,7 +36,7 @@ async function openFixture(testInfo: TestInfo) {
   return { context, chat, page };
 }
 
-test("preview and sending verify phone numbers after labels differ and a chat switch is delayed", async ({ browserName }, testInfo) => {
+test("preview and sending open the nested self-chat result and verify delayed chat switches", async ({ browserName }, testInfo) => {
   test.skip(browserName !== "chromium", "Extensions require Chromium.");
   test.setTimeout(60_000);
   const { context, chat, page } = await openFixture(testInfo);
@@ -48,7 +48,8 @@ test("preview and sending verify phone numbers after labels differ and a chat sw
     await phones.fill("+12025550101\n+12025550102");
     await message.fill(draft);
     await page.getByRole("button", { name: "Check first draft" }).click();
-    await expect(status).toContainText("unsent draft were verified");
+    await expect(status).toContainText("unsent draft were verified", { timeout: 15_000 });
+    await expect(chat.getByTestId("new-chat-drawer")).toBeHidden();
     await expect(chat.getByTestId("conversation-info-header-chat-title-name")).toHaveText("Test contact (You)");
     await expect.poll(() => chat.getByRole("textbox", { name: "Composer" }).innerText()).toBe(draft);
     await expect(chat.locator("#actions")).toBeEmpty();
@@ -72,6 +73,29 @@ test("preview and sending verify phone numbers after labels differ and a chat sw
   }
 });
 
+for (const [kind, phone, title] of [
+  ["saved non-self", "+12025550102", "Test contact"],
+  ["unsaved business", "+12025550107", "Test business"],
+]) {
+  test(`previews the ${kind} contact without sending`, async ({ browserName }, testInfo) => {
+    test.skip(browserName !== "chromium", "Extensions require Chromium.");
+    const { context, chat, page } = await openFixture(testInfo);
+    try {
+      const draft = `A test draft for a ${kind} contact.`;
+      await page.getByLabel("Recipient phone numbers").fill(phone);
+      await page.getByLabel("Default message", { exact: true }).fill(draft);
+      await page.getByRole("button", { name: "Check first draft" }).click();
+      await expect(page.locator("#status")).toContainText("unsent draft were verified", { timeout: 15_000 });
+      await expect(chat.getByTestId("new-chat-drawer")).toBeHidden();
+      await expect(chat.getByTestId("conversation-info-header-chat-title-name")).toHaveText(title);
+      await expect(chat.getByRole("textbox", { name: "Composer" })).toHaveText(draft);
+      await expect(chat.locator("#actions")).toBeEmpty();
+    } finally {
+      await context.close();
+    }
+  });
+}
+
 test("downloads an Excel template, automates uploaded rows, continues after errors and downloads results", async ({ browserName }, testInfo) => {
   test.skip(browserName !== "chromium", "Extensions require Chromium.");
   test.setTimeout(70_000);
@@ -93,7 +117,7 @@ test("downloads an Excel template, automates uploaded rows, continues after erro
     await workbook.xlsx.readFile((await template.path())!);
     const contacts = workbook.getWorksheet("Contacts")!;
     contacts.addRows([
-      ["+12025550101", "Asha Sen", "", "", "yes", "Form A", "June Meetup"],
+      ["+12025550107", "Asha Sen", "", "", "yes", "Form A", "June Meetup"],
       ["+12025550104", "Missing Number", "", "", "yes", "Form B", "June Meetup"],
       ["+12025550103", "Wrong Match", "", "", "yes", "Form C", "June Meetup"],
       ["+12025550105", "Unconfirmed Send", "", "", "yes", "Form D", "June Meetup"],
@@ -126,7 +150,7 @@ test("downloads an Excel template, automates uploaded rows, continues after erro
     }
     const actions = JSON.parse((await chat.locator("#actions").textContent()) ?? "[]") as { phone: string; text: string }[];
     expect(actions.map(({ phone, text }) => ({ phone, text }))).toEqual([
-      { phone: "+12025550101", text: "Hi Asha, join us at June Meetup 👋." },
+      { phone: "+12025550107", text: "Hi Asha, join us at June Meetup 👋." },
       { phone: "+12025550105", text: "Hi Unconfirmed, join us at June Meetup 👋." },
       { phone: "+12025550102", text: "Hi Ravi, see you there!" },
     ]);
@@ -135,8 +159,12 @@ test("downloads an Excel template, automates uploaded rows, continues after erro
     const report = await reportReady;
     const resultWorkbook = new ExcelJS.Workbook();
     await resultWorkbook.xlsx.readFile((await report.path())!);
-    expect(resultWorkbook.getWorksheet("Results")?.getColumn("C").values).toEqual([
+    const results = resultWorkbook.getWorksheet("Results");
+    expect(results?.getColumn("C").values).toEqual([
       undefined, "Outcome", "Submitted", "Not found", "Failed", "Uncertain", "Submitted", "Excluded",
+    ]);
+    expect(results?.getRow(4).values).toEqual([
+      undefined, 4, "+12025550103", "Failed", "The open chat's phone number does not match.",
     ]);
   } finally {
     await context.close();

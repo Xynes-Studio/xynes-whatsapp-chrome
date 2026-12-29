@@ -19,6 +19,8 @@
   <section data-testid="chat-info-drawer" hidden>
     <button aria-label="Close">Close</button>
     <div data-testid="contact-info-secondary-title"></div>
+    <div data-testid="selectable-text" hidden></div>
+    <div data-testid="li-block" role="button" hidden></div>
   </section>
   <output id="actions" hidden></output>
 <script>
@@ -30,10 +32,13 @@ const main = document.querySelector('#main');
 const header = document.querySelector('[data-testid="conversation-info-header-button"]');
 const info = document.querySelector('[data-testid="chat-info-drawer"]');
 const number = document.querySelector('[data-testid="contact-info-secondary-title"]');
+const description = info.querySelector('[data-testid="selectable-text"]');
+const block = info.querySelector('[data-testid="li-block"]');
 const composer = document.querySelector('[contenteditable]');
 const actions = [];
 let current = '';
 let messages = 0;
+const unsavedBusiness = phone => phone === '+12025550107' || phone === '+12025550103';
 newChat.onclick = () => { drawer.hidden = false; };
 input.oninput = () => {
   const searched = input.value;
@@ -41,22 +46,42 @@ input.oninput = () => {
     results.innerHTML = '<div data-testid="no-results">No results</div>';
     return;
   }
-  results.innerHTML = '<div role="listitem"><div role="button"><span data-testid="cell-frame-title">Test contact</span></div></div>';
-  results.firstElementChild.firstElementChild.onclick = () => {
+  const unsaved = unsavedBusiness(searched);
+  results.innerHTML = unsaved
+    ? '<div role="button" data-testid="cell-frame-container"><span data-testid="cell-frame-title"></span><span data-testid="cell-frame-secondary">Not in your contacts</span></div>'
+    : '<div role="listitem"><div role="button"><span data-testid="cell-frame-title">Test contact</span></div></div>';
+  const result = results.querySelector('[role="button"]');
+  if (unsaved) result.querySelector('[data-testid="cell-frame-title"]').textContent = searched;
+  let target = result;
+  if (searched === '+12025550101' || searched === '+12025550102') {
+    target = document.createElement('div');
+    target.dataset.testid = searched === '+12025550101' ? 'message-yourself-row' : 'cell-frame-container';
+    target.append(result.firstElementChild);
+    result.append(target);
+  }
+  target.onclick = () => {
     const openChat = () => {
       current = searched;
       drawer.hidden = true;
       main.hidden = false;
       main.querySelector('[data-testid="conversation-info-header-chat-title-name"]').textContent =
-        searched === '+12025550101' ? 'Test contact (You)' : 'Test contact';
+        unsaved ? 'Test business' : searched === '+12025550101' ? 'Test contact (You)' : 'Test contact';
     };
-    if (searched === '+12025550102') setTimeout(openChat, 1600);
+    if (searched === '+12025550102' || unsaved) setTimeout(openChat, 1600);
     else openChat();
   };
 };
 header.onclick = () => {
   info.hidden = false;
-  number.textContent = drawer.hidden ? (current === '+12025550103' ? '+12025550104' : current) : '';
+  const business = drawer.hidden && unsavedBusiness(current);
+  number.textContent = drawer.hidden ? (business ? 'Test business' : current) : '';
+  block.hidden = description.hidden = !business;
+  if (business) {
+    const accountPhone = current === '+12025550103' ? '+12025550104' : current;
+    block.setAttribute('aria-label', `Block ${accountPhone}`);
+    block.textContent = `Block ${accountPhone}`;
+    description.textContent = `Call us at ${current}.`;
+  }
 };
 info.querySelector('button').onclick = () => { info.hidden = true; };
 main.querySelector('button[aria-label="Send"]').onclick = () => {

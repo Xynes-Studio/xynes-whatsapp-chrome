@@ -8,11 +8,13 @@ const ui = {
   newChat: 'button[aria-label="New chat"]',
   drawer: '[data-testid="new-chat-drawer"]',
   search: '[data-testid="chat-list-search-container"] input',
-  results: '[role="listitem"] [role="button"]',
+  results: '[role="listitem"] [role="button"], [role="button"][data-testid="cell-frame-container"]',
+  nestedResult: '[data-testid="message-yourself-row"], [data-testid="cell-frame-container"]',
   noResults: '[data-testid="no-results"]',
   header: '[data-testid="conversation-info-header-button"]',
   info: '[data-testid="chat-info-drawer"]',
   number: '[data-testid="contact-info-primary-title"], [data-testid="contact-info-secondary-title"]',
+  blockNumber: '[data-testid="li-block"][role="button"][aria-label^="Block +"]',
   close: 'button[aria-label="Close"]',
   composer: '[data-testid="conversation-compose-box-input"]',
   send: 'button[aria-label="Send"], button[data-testid="compose-btn-send"]',
@@ -75,7 +77,8 @@ async function openRecipient(phone: string) {
     "Phone search did not produce one visible match.",
   ).catch((error: Error) => { throw new ContactNotFound(error.message); });
 
-  press(result, "WhatsApp did not open the search result.");
+  // Some search wrappers require a click on the row inside them.
+  press(only(result, ui.nestedResult) ?? result, "WhatsApp did not open the search result.");
   // The previous chat header can remain visible while WhatsApp opens the result.
   await waitFor(
     () => visible(document, ui.drawer).length === 0 ? true : undefined,
@@ -87,8 +90,8 @@ async function openRecipient(phone: string) {
   }, "WhatsApp did not display a chat header and composer for the selected result.");
 }
 
-function phoneFromContactInfo(field: HTMLElement) {
-  const text = field.innerText.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "");
+function phoneFromLabel(label: string) {
+  const text = label.replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, "");
   const matches = text.match(/\+[\d\s().-]+/g) ?? [];
   return matches.length === 1 ? matches[0].replace(/\D/g, "") : undefined;
 }
@@ -98,7 +101,12 @@ async function verifyPhone(header: HTMLElement, phone: string) {
   const info = await waitFor(() => only(document, ui.info), "WhatsApp's contact info did not open.");
   try {
     const number = await waitFor(() => {
-      const numbers = new Set(visible(info, ui.number).map(phoneFromContactInfo).filter(Boolean));
+      const labels = [
+        ...visible(info, ui.number).map(field => field.innerText),
+        // Business info can name the account's number only on the Block control.
+        ...visible(info, ui.blockNumber).map(control => control.getAttribute("aria-label") ?? ""),
+      ];
+      const numbers = new Set(labels.map(phoneFromLabel).filter(Boolean));
       return numbers.size === 1 ? [...numbers][0] : undefined;
     }, "WhatsApp did not display a verifiable phone number.");
     if (number !== phone.slice(1)) throw new Error("The open chat's phone number does not match.");
